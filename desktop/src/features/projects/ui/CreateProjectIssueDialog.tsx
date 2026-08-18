@@ -1,0 +1,104 @@
+import * as React from "react";
+import { toast } from "sonner";
+
+import type { Project, Repository } from "@/features/projects/hooks";
+import { useCreateProjectIssueMutation } from "@/features/projects/issueMutations";
+import { selectProjectRepository } from "@/features/projects/projectModels";
+import {
+  CreateProjectWorkItemDialog,
+  type CreateProjectWorkItemDialogInput,
+} from "./CreateProjectWorkItemDialog";
+
+export function CreateProjectIssueDialog({
+  initialProjectId,
+  onCreated,
+  onOpenChange,
+  open,
+  projects,
+}: {
+  initialProjectId?: string;
+  onCreated: (
+    project: Project,
+    repository: Repository,
+    issueId: string,
+  ) => void | Promise<void>;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+  projects: Project[];
+}) {
+  const repositoryOptions = React.useMemo(
+    () =>
+      projects.flatMap((project) =>
+        project.repositories.map((repository) => ({ project, repository })),
+      ),
+    [projects],
+  );
+  const initialProject =
+    projects.find((project) => project.id === initialProjectId) ?? projects[0];
+  const [repositoryId, setRepositoryId] = React.useState(
+    selectProjectRepository(initialProject, null)?.id ?? "",
+  );
+  const selection =
+    repositoryOptions.find(
+      (candidate) => candidate.repository.id === repositoryId,
+    ) ?? repositoryOptions[0];
+  const project = selection?.project;
+  const repository = selection?.repository;
+  const createMutation = useCreateProjectIssueMutation(repository);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const nextProject =
+      projects.find((candidate) => candidate.id === initialProjectId) ??
+      projects[0];
+    setRepositoryId(selectProjectRepository(nextProject, null)?.id ?? "");
+  }, [initialProjectId, open, projects]);
+
+  async function handleCreate(input: CreateProjectWorkItemDialogInput) {
+    if (!project || !repository) throw new Error("请选择仓库。");
+    const issueId = await createMutation.mutateAsync(input);
+    toast.success("议题已创建。");
+    await onCreated(project, repository, issueId);
+  }
+
+  return (
+    <CreateProjectWorkItemDialog
+      bodyPlaceholder="添加上下文、预期行为或复现步骤"
+      description={
+        repository
+          ? `在 ${repository.name} 中创建议题`
+          : "请为此议题选择仓库。"
+      }
+      isCreating={createMutation.isPending}
+      itemName="issue"
+      onCreate={handleCreate}
+      onOpenChange={onOpenChange}
+      open={open}
+      submitDisabled={!repository}
+      title="创建议题"
+      titlePlaceholder="描述议题"
+    >
+      <label className="block space-y-1.5 text-sm font-medium">
+        <span>仓库</span>
+        <select
+          className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm font-normal outline-hidden focus:ring-1 focus:ring-ring"
+          data-testid="create-issue-repository"
+          disabled={createMutation.isPending}
+          onChange={(event) => setRepositoryId(event.target.value)}
+          value={repository?.id ?? ""}
+        >
+          {repositoryOptions.map((candidate) => (
+            <option
+              key={candidate.repository.id}
+              value={candidate.repository.id}
+            >
+              {candidate.project.repositories.length > 1
+                ? `${candidate.project.name} / ${candidate.repository.name}`
+                : candidate.project.name}
+            </option>
+          ))}
+        </select>
+      </label>
+    </CreateProjectWorkItemDialog>
+  );
+}
